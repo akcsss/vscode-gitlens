@@ -9,6 +9,7 @@ import type { Container } from '../../container.js';
 import type { GlRepository } from '../../git/models/repository.js';
 import type { CommandScmGroupsContext, CommandScmStatesContext } from '../commandContext.js';
 import {
+	getStashPathsForFile,
 	getStashSaveArgsForScmGroups,
 	getStashSaveArgsForScmStates,
 	getStashSaveArgsForStagedScmGroup,
@@ -555,6 +556,71 @@ suite('StashSave Helpers', () => {
 			assert.strictEqual(result.repoPath, '/mock/repo');
 			assert.strictEqual(result.onlyStaged, undefined);
 			assert.strictEqual(result.keepStaged, undefined);
+		});
+	});
+
+	suite('getStashPathsForFile', () => {
+		test('staged rename (status file) includes the original path', () => {
+			const paths = getStashPathsForFile({
+				path: 'new.txt',
+				originalPath: 'old.txt',
+				status: 'R',
+				indexStatus: 'R',
+			});
+
+			assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+		});
+
+		test('staged rename with working-tree changes includes the original path', () => {
+			const paths = getStashPathsForFile({
+				path: 'new.txt',
+				originalPath: 'old.txt',
+				status: 'R',
+				indexStatus: 'R',
+				workingTreeStatus: 'M',
+			});
+
+			assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+		});
+
+		test('staged rename (file change without index status) includes the original path', () => {
+			const paths = getStashPathsForFile({ path: 'new.txt', originalPath: 'old.txt', status: 'R', staged: true });
+
+			assert.deepStrictEqual(paths, ['new.txt', 'old.txt']);
+		});
+
+		test('staged copy stashes only its own path', () => {
+			const paths = getStashPathsForFile({
+				path: 'copy.txt',
+				originalPath: 'src.txt',
+				status: 'C',
+				indexStatus: 'C',
+			});
+
+			assert.deepStrictEqual(paths, ['copy.txt']);
+		});
+
+		test('unstaged rename row without index status stashes only its own path', () => {
+			const paths = getStashPathsForFile({
+				path: 'new.txt',
+				originalPath: 'old.txt',
+				status: 'R',
+				staged: false,
+			});
+
+			assert.deepStrictEqual(paths, ['new.txt']);
+		});
+
+		test('rename without an original path stashes only its own path', () => {
+			const paths = getStashPathsForFile({ path: 'new.txt', status: 'R', indexStatus: 'R' });
+
+			assert.deepStrictEqual(paths, ['new.txt']);
+		});
+
+		test('modified file stashes only its own path', () => {
+			const paths = getStashPathsForFile({ path: 'b.txt', status: 'M', indexStatus: 'M' });
+
+			assert.deepStrictEqual(paths, ['b.txt']);
 		});
 	});
 });

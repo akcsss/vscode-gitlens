@@ -416,16 +416,69 @@ export class StashGitSubProvider implements GitStashSubProvider {
 			);
 		}
 
-		await this.stashPushCore(
-			repoPath,
-			message,
-			{
-				...options,
-				pathspecs: pathspecs,
-				stdin: stdin,
-			},
-			runOptions,
-		);
+		const reindexPaths = await this.getStagedDeletions(repoPath, paths);
+		if (reindexPaths.length) {
+			await this.runWithPaths(repoPath, ['reset', '-q'], reindexPaths);
+		}
+
+		try {
+			await this.stashPushCore(
+				repoPath,
+				message,
+				{
+					...options,
+					pathspecs: pathspecs,
+					stdin: stdin,
+				},
+				runOptions,
+			);
+		} catch (ex) {
+			if (reindexPaths.length) {
+				await this.runWithPaths(repoPath, ['rm', '--cached', '-q', '--ignore-unmatch'], reindexPaths).catch(
+					() => undefined,
+				);
+			}
+			throw ex;
+		}
+	}
+
+	// SEE: git's builtin/stash.c `do_push_stash` stores the stash, then its pathspec cleanup `git add` dies on a path
+	// in neither the index nor the working tree (a staged deletion or rename source), leaving the changes in place
+	private async getStagedDeletions(repoPath: string, paths: string[]): Promise<string[]> {
+		let result;
+		try {
+			result = await this.git.run(
+				{ cwd: repoPath },
+				'diff-index',
+				'--cached',
+				'--name-only',
+				'-z',
+				'--no-renames',
+				'--diff-filter=D',
+				'HEAD',
+			);
+		} catch {
+			return [];
+		}
+
+		const deleted = new Set(result.stdout.split('\0').filter(Boolean));
+		if (!deleted.size) return [];
+
+		return paths.map(p => splitPath(p, repoPath)[0]).filter(p => deleted.has(p));
+	}
+
+	private async runWithPaths(repoPath: string, args: string[], paths: string[]): Promise<void> {
+		if (countStringLength(paths) > maxGitCliLength) {
+			await this.git.run(
+				{ cwd: repoPath, stdin: paths.join('\0') },
+				...args,
+				'--pathspec-from-file=-',
+				'--pathspec-file-nul',
+				'--',
+			);
+		} else {
+			await this.git.run({ cwd: repoPath }, ...args, '--', ...paths);
+		}
 	}
 
 	// SEE: `git stash push --staged` ignores pathspecs: it stashes every staged change and reverts all of them in the

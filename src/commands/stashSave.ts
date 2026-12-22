@@ -1,6 +1,8 @@
 import type { Uri } from 'vscode';
 import { l10n, window } from 'vscode';
 import { undefinedOnGitWarning } from '@gitlens/git/errors.js';
+import type { GitFile } from '@gitlens/git/models/file.js';
+import { GitFileIndexStatus } from '@gitlens/git/models/fileStatus.js';
 import type { ScmResource } from '../@types/vscode.git.resources.d.js';
 import { ScmResourceGroupType, ScmStatus } from '../@types/vscode.git.resources.enums.js';
 import type { Container } from '../container.js';
@@ -45,7 +47,8 @@ export class StashSaveCommand extends GlCommandBase {
 		if (isCommandContextViewNodeHasFile(context)) {
 			args = { ...args };
 			args.repoPath = context.node.file.repoPath ?? context.node.repoPath;
-			args.uris = [GitUri.fromFile(context.node.file, args.repoPath)];
+			const repoPath = args.repoPath;
+			args.uris = getStashPathsForFile(context.node.file).map(p => GitUri.fromFile(p, repoPath));
 		} else if (isCommandContextViewNodeHasRepository(context)) {
 			args = { ...args };
 			args.repoPath = context.node.repo.path;
@@ -105,6 +108,13 @@ export class StashSaveCommand extends GlCommandBase {
 			args?.reducedConfirm,
 		);
 	}
+}
+
+export function getStashPathsForFile(file: GitFile & { readonly staged?: boolean }): string[] {
+	const indexStatus = file.indexStatus ?? (file.staged ? file.status : undefined);
+	return indexStatus === GitFileIndexStatus.Renamed && file.originalPath
+		? [file.path, file.originalPath]
+		: [file.path];
 }
 
 export async function getStashSaveArgsForScmStates(
